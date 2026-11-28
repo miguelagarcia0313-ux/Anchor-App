@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared/anchor_module.dart';
+import '../../shared/advice_service.dart';
+import '../../shared/module_advice_action.dart';
 import '../../shared/module_bottom_sheet.dart';
 import '../../shared/user_cloud_sync.dart';
 
@@ -940,7 +942,17 @@ class _FitnessDetailViewState extends State<_FitnessDetailView> {
     final categories = widget.module.categories;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Fitness')),
+      appBar: AppBar(
+        title: const Text('Fitness'),
+        actions: [
+          ModuleAdviceAction(
+            moduleName: 'Fitness',
+            service: CallableAdviceService('getFitnessAdvice'),
+            disclaimer:
+                'Saved workout names, categories, sets, and reps are sent to the configured AI service. Suggestions are general; use safe form and avoid exercising through pain.',
+          ),
+        ],
+      ),
       body: categories.isEmpty
           ? _buildEmptyState(context)
           : Column(

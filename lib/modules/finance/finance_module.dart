@@ -6,6 +6,7 @@ import '../insights/insights_calculations.dart';
 import 'data/finance_expense.dart';
 import 'data/finance_feed.dart';
 import 'data/finance_repository.dart';
+import 'finance_advice_service.dart';
 import 'finance_screen.dart';
 import 'manual_entry_form.dart' show manualCategoryDisplayName;
 import 'plaid/plaid_service.dart';
@@ -24,18 +25,26 @@ import 'plaid/plaid_service.dart';
 ///   `finance_category_amount_<category>` -- same names and text format
 ///   as before, so the existing BDD locators keep working.
 class FinanceModule implements AnchorModule {
-  FinanceModule({FinanceRepository? repository, BankConnector? connector})
-      : _repositoryOverride = repository,
-        _connectorOverride = connector;
+  FinanceModule({
+    FinanceRepository? repository,
+    BankConnector? connector,
+    FinanceAdviceService? adviceService,
+  }) : _repositoryOverride = repository,
+       _connectorOverride = connector,
+       _adviceServiceOverride = adviceService;
 
   final FinanceRepository? _repositoryOverride;
   final BankConnector? _connectorOverride;
+  final FinanceAdviceService? _adviceServiceOverride;
 
   late final FinanceRepository repository =
       _repositoryOverride ?? _repositoryForCurrentUser();
 
   late final BankConnector connector =
       _connectorOverride ?? PlaidBankConnector();
+
+  late final FinanceAdviceService adviceService =
+      _adviceServiceOverride ?? CallableFinanceAdviceService();
 
   /// One shared live feed for the dashboard card and the Finance screen.
   late final FinanceFeed feed = FinanceFeed(repository.watch);
@@ -64,6 +73,7 @@ class FinanceModule implements AnchorModule {
       feed: feed,
       repository: repository,
       connector: connector,
+      adviceService: adviceService,
     );
   }
 }
@@ -100,10 +110,12 @@ class _FinanceSummaryCardState extends State<_FinanceSummaryCard> {
               const SizedBox(height: 8),
             ];
             if (snap.hasError) {
-              children.add(const Text(
-                "Couldn't load finance data.",
-                style: TextStyle(fontSize: 12),
-              ));
+              children.add(
+                const Text(
+                  "Couldn't load finance data.",
+                  style: TextStyle(fontSize: 12),
+                ),
+              );
             } else if (!snap.hasData) {
               children.add(
                 const Text('Loading…', style: TextStyle(fontSize: 12)),
@@ -117,24 +129,28 @@ class _FinanceSummaryCardState extends State<_FinanceSummaryCard> {
                   category: category,
                   monthlyBudget: data.budgets[category]!,
                 );
-                children.add(Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '${manualCategoryDisplayName(category)}: '
-                    '\$${pace.spent.toStringAsFixed(0)} / '
-                    '\$${pace.monthlyBudget.toStringAsFixed(0)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: pace.isOverPace ? Colors.red[700] : null,
+                children.add(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${manualCategoryDisplayName(category)}: '
+                      '\$${pace.spent.toStringAsFixed(0)} / '
+                      '\$${pace.monthlyBudget.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: pace.isOverPace ? Colors.red[700] : null,
+                      ),
                     ),
                   ),
-                ));
+                );
               }
               if (!data.bank.connected) {
-                children.add(Text(
-                  'No bank connected',
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                ));
+                children.add(
+                  Text(
+                    'No bank connected',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                );
               }
             }
             return Column(

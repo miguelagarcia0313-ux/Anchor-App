@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared/anchor_module.dart';
+import '../../shared/advice_service.dart';
+import '../../shared/module_advice_action.dart';
 import '../../shared/user_cloud_sync.dart';
 import 'task_date_parser.dart';
 
@@ -673,6 +675,12 @@ class _TasksDetailViewState extends State<_TasksDetailView> {
           tooltip: 'Create label',
           onPressed: _createLabel,
           icon: const Icon(Icons.label_outline),
+        ),
+        ModuleAdviceAction(
+          moduleName: 'Tasks',
+          service: CallableAdviceService('getTasksAdvice'),
+          disclaimer:
+              'Task titles, due dates, and labels are sent to the configured AI service. Notes and medication reminders are excluded.',
         ),
       ],
     );

@@ -8,7 +8,7 @@
  * Security: secrets live in Secret Manager, the access_token is never sent
  * to the phone, and every call requires a signed-in Firebase user.
  */
-import {onCall, HttpsError, CallableRequest} from "firebase-functions/https";
+import {onCall, HttpsError} from "firebase-functions/https";
 import {defineSecret} from "firebase-functions/params";
 import {getApps, initializeApp} from "firebase-admin/app";
 import {
@@ -24,6 +24,7 @@ import {
   Products,
   Transaction,
 } from "plaid";
+import {requireUid} from "./callable_auth.js";
 import {categorize} from "./categorize.js";
 
 if (getApps().length === 0) initializeApp();
@@ -43,16 +44,6 @@ function plaidClient(): PlaidApi {
       "PLAID-SECRET": PLAID_SECRET.value(),
     }},
   }));
-}
-
-/**
- * @param {CallableRequest} request incoming call
- * @return {string} the caller's Firebase uid
- */
-function requireUid(request: CallableRequest): string {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
-  return uid;
 }
 
 /** Step 1: the app asks for a link_token to open Plaid Link. */
