@@ -1,6 +1,7 @@
 import 'package:anchor_app/modules/finance/data/finance_expense.dart';
 import 'package:anchor_app/modules/finance/data/finance_repository.dart';
 import 'package:anchor_app/modules/finance/finance_module.dart';
+import 'package:anchor_app/modules/finance/finance_advice_service.dart';
 import 'package:anchor_app/modules/finance/plaid/plaid_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,19 @@ class FakeBankConnector implements BankConnector {
       removed: 0,
       updateStatus: 'COMPLETE',
     );
+  }
+}
+
+class FakeFinanceAdviceService implements FinanceAdviceService {
+  FakeFinanceAdviceService(this.advice);
+
+  final String advice;
+  int calls = 0;
+
+  @override
+  Future<String> getAdvice() async {
+    calls++;
+    return advice;
   }
 }
 
@@ -113,7 +127,12 @@ void main() {
         note: '  milk  ',
       );
       expect(map.keys.toSet(), {
-        'amount', 'date', 'merchantName', 'autoCategory', 'source', 'pending',
+        'amount',
+        'date',
+        'merchantName',
+        'autoCategory',
+        'source',
+        'pending',
       });
       expect(map['date'], '2026-01-05');
       expect(map['merchantName'], 'milk');
@@ -153,18 +172,19 @@ void main() {
     late FinanceModule module;
 
     setUp(() {
-      final monthStart =
-          DateTime(DateTime.now().year, DateTime.now().month, 1);
-      repo = InMemoryFinanceRepository(expenses: [
-        FinanceExpense(
-          id: 'm1',
-          amount: 62.40,
-          date: monthStart,
-          autoCategory: 'groceries',
-          merchantName: 'H-E-B run',
-          source: 'manual',
-        ),
-      ]);
+      final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1);
+      repo = InMemoryFinanceRepository(
+        expenses: [
+          FinanceExpense(
+            id: 'm1',
+            amount: 62.40,
+            date: monthStart,
+            autoCategory: 'groceries',
+            merchantName: 'H-E-B run',
+            source: 'manual',
+          ),
+        ],
+      );
       bank = FakeBankConnector(repo);
       module = FinanceModule(repository: repo, connector: bank);
     });
@@ -172,9 +192,9 @@ void main() {
     Future<void> pumpFinance(WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(builder: module.buildDetailView),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(home: Builder(builder: module.buildDetailView)),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -185,16 +205,18 @@ void main() {
       return widget.data!;
     }
 
-    testWidgets('shows stored data with the BDD key/text format',
-        (tester) async {
+    testWidgets('shows stored data with the BDD key/text format', (
+      tester,
+    ) async {
       await pumpFinance(tester);
       expect(amountText(tester, 'groceries'), startsWith(r'$62.40 / $150.00'));
       expect(find.byKey(const Key('plaid_connect_button')), findsOneWidget);
       expect(find.byKey(const Key('manual_entry_row_m1')), findsOneWidget);
     });
 
-    testWidgets('connecting a bank imports transactions into the rings',
-        (tester) async {
+    testWidgets('connecting a bank imports transactions into the rings', (
+      tester,
+    ) async {
       await pumpFinance(tester);
       await tester.tap(find.byKey(const Key('plaid_connect_button')));
       await tester.pumpAndSettle();
@@ -212,8 +234,9 @@ void main() {
       expect(bank.syncCalls, 1);
     });
 
-    testWidgets('re-categorizing a bank transaction moves its amount',
-        (tester) async {
+    testWidgets('re-categorizing a bank transaction moves its amount', (
+      tester,
+    ) async {
       await pumpFinance(tester);
       await tester.tap(find.byKey(const Key('plaid_connect_button')));
       await tester.pumpAndSettle();
@@ -236,12 +259,40 @@ void main() {
     });
 
     testWidgets('summary card reads the same live data', (tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: Builder(builder: module.buildSummaryCard)),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: Builder(builder: module.buildSummaryCard)),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text(r'Groceries: $62 / $150'), findsOneWidget);
       expect(find.text('No bank connected'), findsOneWidget);
+    });
+
+    testWidgets('opens spending advice in a dialog on demand', (tester) async {
+      final advice = FakeFinanceAdviceService(
+        "Your grocery spending is within this month's budget.",
+      );
+      module = FinanceModule(
+        repository: repo,
+        connector: bank,
+        adviceService: advice,
+      );
+      await pumpFinance(tester);
+
+      expect(find.text('Get Advice'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('finance_advice_button')));
+      await tester.pumpAndSettle();
+
+      expect(advice.calls, 1);
+      expect(find.byKey(const Key('finance_advice_dialog')), findsOneWidget);
+      expect(
+        find.text("Your grocery spending is within this month's budget."),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('finance_advice_close_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('finance_advice_dialog')), findsNothing);
     });
   });
 }

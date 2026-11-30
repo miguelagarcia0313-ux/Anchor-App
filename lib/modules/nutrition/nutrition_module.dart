@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared/anchor_module.dart';
+import '../../shared/advice_service.dart';
 import '../../shared/module_bottom_sheet.dart';
+import '../../shared/module_advice_action.dart';
 import '../../shared/user_cloud_sync.dart';
 
 int _idSequence = 0;
@@ -484,6 +486,12 @@ class _NutritionDetailViewState extends State<_NutritionDetailView> {
                   tooltip: 'Set nutrition goals',
                   onPressed: loaded ? _editGoals : null,
                   icon: const Icon(Icons.flag_outlined),
+                ),
+                ModuleAdviceAction(
+                  moduleName: 'Nutrition',
+                  service: CallableAdviceService('getNutritionAdvice'),
+                  disclaimer:
+                      'Only recent nutrient totals and your nutrition goals are used; meal names are excluded. This is general information, not medical advice.',
                 ),
               ],
             ),

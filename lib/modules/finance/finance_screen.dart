@@ -6,8 +6,10 @@ import 'data/finance_expense.dart';
 import 'data/finance_feed.dart';
 import 'data/finance_repository.dart';
 import 'finance_widgets.dart';
+import 'finance_advice_service.dart';
 import 'manual_entry_form.dart';
 import 'plaid/plaid_service.dart';
+import '../../shared/module_advice_action.dart';
 
 /// Full Finance screen: bank connection, category budget rings, savings
 /// projection, and recent transactions. All data is live from [feed].
@@ -17,11 +19,13 @@ class FinanceScreen extends StatefulWidget {
     required this.feed,
     required this.repository,
     required this.connector,
+    required this.adviceService,
   });
 
   final FinanceFeed feed;
   final FinanceRepository repository;
   final BankConnector connector;
+  final FinanceAdviceService adviceService;
 
   @override
   State<FinanceScreen> createState() => _FinanceScreenState();
@@ -47,9 +51,11 @@ class _FinanceScreenState extends State<FinanceScreen> {
     switch (outcome) {
       case ConnectSucceeded(:final institutionName, :final firstSync):
         final bank = institutionName ?? 'your bank';
-        _snack(firstSync.notReady
-            ? 'Linked $bank. Transactions are still being prepared -- tap Sync in a moment.'
-            : 'Linked $bank and imported ${firstSync.saved} transactions.');
+        _snack(
+          firstSync.notReady
+              ? 'Linked $bank. Transactions are still being prepared -- tap Sync in a moment.'
+              : 'Linked $bank and imported ${firstSync.saved} transactions.',
+        );
       case ConnectCancelled():
         break;
       case ConnectFailed(:final message):
@@ -61,9 +67,11 @@ class _FinanceScreenState extends State<FinanceScreen> {
     setState(() => _bankBusy = true);
     try {
       final result = await widget.connector.sync();
-      _snack(result.notReady
-          ? 'Bank is still preparing transactions. Try again shortly.'
-          : 'Synced: ${result.saved} updated, ${result.removed} removed.');
+      _snack(
+        result.notReady
+            ? 'Bank is still preparing transactions. Try again shortly.'
+            : 'Synced: ${result.saved} updated, ${result.removed} removed.',
+      );
     } catch (e) {
       _snack('Sync failed: $e');
     } finally {
@@ -111,20 +119,32 @@ class _FinanceScreenState extends State<FinanceScreen> {
   }
 
   void _openCategory(String category) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => CategoryDetailScreen(
-        category: category,
-        feed: widget.feed,
-        repository: widget.repository,
-        onRecategorize: _recategorize,
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoryDetailScreen(
+          category: category,
+          feed: widget.feed,
+          repository: widget.repository,
+          onRecategorize: _recategorize,
+        ),
       ),
-    ));
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Finance')),
+      appBar: AppBar(
+        title: const Text('Finance'),
+        actions: [
+          ModuleAdviceAction(
+            moduleName: 'Finance',
+            service: widget.adviceService,
+            disclaimer:
+                'AI suggestions are informational and may not be right for you.',
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('manual_entry_fab'),
         onPressed: _openManualEntryForm,
@@ -197,12 +217,13 @@ class _FinanceScreenState extends State<FinanceScreen> {
             ),
           )
         else
-          ...recent.map((expense) => ExpenseTile(
-                expense: expense,
-                onTap: () => _recategorize(expense),
-                onDelete:
-                    expense.isManual ? () => _deleteManual(expense) : null,
-              )),
+          ...recent.map(
+            (expense) => ExpenseTile(
+              expense: expense,
+              onTap: () => _recategorize(expense),
+              onDelete: expense.isManual ? () => _deleteManual(expense) : null,
+            ),
+          ),
       ],
     );
   }

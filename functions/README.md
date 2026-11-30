@@ -72,3 +72,44 @@ few times automatically; if it still shows nothing, tap **Sync** again.
 ```bash
 firebase functions:log
 ```
+
+## Azure module advice
+
+The app has separate authenticated callables for Finance, Tasks, Health,
+Fitness, and Nutrition. Each reads only its own signed-in user's module data,
+builds a summary on the server, and returns a response for that module's popup.
+Responses are not saved or reused across modules. Each module has its own
+one-request-per-minute cooldown.
+
+The data sent to Azure OpenAI is minimized by module:
+
+- Finance: recent spending totals and budgets; no merchant names, notes, or
+  account details.
+- Tasks: open task titles, due dates, and labels; no notes or reminders.
+- Health: recent water logs and the water goal; no weight or medication data.
+- Fitness: saved workout names, categories, sets, and reps.
+- Nutrition: recent daily calorie and nutrient totals plus goals; no meal names.
+
+Health, Fitness, and Nutrition responses are general information, not medical
+advice. Each request can incur Azure usage charges.
+
+After you create and successfully test your own Azure OpenAI deployment, set
+the four values from that deployment in Firebase Secret Manager. The endpoint,
+deployment name, and API version are configuration values; the API key must
+remain private:
+
+```bash
+firebase functions:secrets:set AZURE_OPENAI_ENDPOINT
+firebase functions:secrets:set AZURE_OPENAI_API_KEY
+firebase functions:secrets:set AZURE_OPENAI_DEPLOYMENT
+firebase functions:secrets:set AZURE_OPENAI_API_VERSION
+```
+
+Deploy the callables from the app root:
+
+```bash
+firebase deploy --only functions:getFinanceAdvice,functions:getTasksAdvice,functions:getHealthAdvice,functions:getFitnessAdvice,functions:getNutritionAdvice
+```
+
+The Flutter app calls each function only when the user taps **Get Advice**
+inside the corresponding module. The API key is never included in the app.

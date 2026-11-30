@@ -10,7 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../shared/anchor_module.dart';
+import '../../shared/advice_service.dart';
 import '../../shared/module_bottom_sheet.dart';
+import '../../shared/module_advice_action.dart';
 import '../../shared/user_cloud_sync.dart';
 
 int _idSequence = 0;
@@ -977,7 +979,17 @@ class _HealthDetailViewState extends State<_HealthDetailView> {
     return AnimatedBuilder(
       animation: widget.module.revision,
       builder: (context, child) => Scaffold(
-        appBar: AppBar(title: const Text('Health')),
+        appBar: AppBar(
+          title: const Text('Health'),
+          actions: [
+            ModuleAdviceAction(
+              moduleName: 'Health',
+              service: CallableAdviceService('getHealthAdvice'),
+              disclaimer:
+                  'Only recent hydration logs and your water goal are used. Weight and medication data are excluded. This is general wellness information, not medical advice.',
+            ),
+          ],
+        ),
         body: FutureBuilder<void>(
           future: widget.module.ready,
           builder: (context, snapshot) {
