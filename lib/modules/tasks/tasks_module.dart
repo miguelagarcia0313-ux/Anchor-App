@@ -390,7 +390,22 @@ class TasksModule implements AnchorModule {
   /// or the due date moved after a new charge posted) are removed.
   /// Completed bill tasks are left alone.
   Future<void> syncBillReminders(List<BillReminderInput> bills) async {
+    // Remembered so they can be re-applied after a cloud snapshot replaces
+    // `_entries` (see the entries listener in `_loadEntries`). Without this,
+    // a snapshot arriving mid-save at app start wiped the new reminders.
+    _billReminders = List.unmodifiable(bills);
     await _ready;
+    await _reconcileBillReminders();
+  }
+
+  /// Latest bills from Finance; null until Finance has reported once.
+  List<BillReminderInput>? _billReminders;
+
+  /// Makes `_entries` match [_billReminders]. Only persists when something
+  /// changed, so running it after every cloud snapshot can't loop.
+  Future<void> _reconcileBillReminders() async {
+    final bills = _billReminders;
+    if (bills == null) return;
 
     final expected = <String, BillReminderInput>{
       for (final bill in bills) _billTaskId(bill.billId, bill.dueOn): bill,
@@ -496,6 +511,9 @@ class TasksModule implements AnchorModule {
               );
             _notifyChanged();
             unawaited(_handleCloudEntries(cloud));
+            // A snapshot can land while a bill sync is saving and drop its
+            // new reminders; put them back if so.
+            unawaited(_reconcileBillReminders());
           },
           onError: (Object error, StackTrace stackTrace) {
             cloud.reportStreamError('tasks', error, stackTrace);
