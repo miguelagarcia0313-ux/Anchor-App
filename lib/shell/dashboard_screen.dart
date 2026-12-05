@@ -48,7 +48,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _healthModule,
     NutritionModule(),
     FitnessModule(),
-    FinanceModule(),
+    FinanceModule(
+      onRecurringBillsChanged: (bills) => _tasksModule.syncBillReminders([
+        for (final bill in bills)
+          (
+            billId: bill.id,
+            name: bill.name,
+            amount: bill.amount,
+            dueOn: bill.nextDueOn,
+          ),
+      ]),
+    ),
     
 
     ///Add new modules here. The module contract ensures that the dashboard
