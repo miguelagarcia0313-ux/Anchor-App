@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../shared/trackable_entry.dart';
 import 'package:anchor_app/modules/finance/finance_limits.dart';   
 
@@ -50,6 +51,7 @@ class _ManualEntryFormState extends State<ManualEntryForm> {
   final _noteController = TextEditingController();
   String _selectedCategory = manualEntryCategories.first;
   String? _amountError;
+  String? _noteError;
 
   @override
   void dispose() {
@@ -72,6 +74,18 @@ class _ManualEntryFormState extends State<ManualEntryForm> {
     }
     setState(() => _amountError = null);
 
+    // The field already stops typing/pasting past the limit; this check is
+    // a backstop. Trimming means a note of only spaces is saved as no note.
+    final note = _noteController.text.trim();
+    if (note.length > kMaxExpenseNoteLength) {
+      setState(
+        () => _noteError =
+            'Notes can be at most $kMaxExpenseNoteLength characters',
+      );
+      return;
+    }
+    setState(() => _noteError = null);
+
     widget.onSubmit(
 
       TrackableEntry(
@@ -80,7 +94,7 @@ class _ManualEntryFormState extends State<ManualEntryForm> {
         category: _selectedCategory,
         value: amount,
         timestamp: DateTime.now(),
-        note: _noteController.text.isEmpty ? null : _noteController.text,
+        note: note.isEmpty ? null : note,
         source: 'manual',
       ),
     );
@@ -134,7 +148,14 @@ class _ManualEntryFormState extends State<ManualEntryForm> {
           TextField(
             key: const Key('manual_entry_note_field'),
             controller: _noteController,
-            decoration: const InputDecoration(labelText: 'Note (optional)'),
+            // Shows a "37/120" counter and blocks typing or pasting past
+            // the limit (same cap as firestore.rules).
+            maxLength: kMaxExpenseNoteLength,
+            maxLengthEnforcement: MaxLengthEnforcement.enforced,
+            decoration: InputDecoration(
+              labelText: 'Note (optional)',
+              errorText: _noteError,
+            ),
           ),
           const SizedBox(height: 20),
           SizedBox(
