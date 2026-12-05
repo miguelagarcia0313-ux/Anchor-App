@@ -21,6 +21,17 @@ bool _isDateOnlyDueAt(DateTime date) =>
     date.microsecond == 0;
 String _medicationDoseTaskId(String medicationId, DateTime dueAt) =>
     '$medicationId:${dueAt.toIso8601String()}';
+String _billTaskId(String billId, DateTime dueAt) =>
+    '$billId:${dueAt.year}-${dueAt.month}-${dueAt.day}';
+
+/// One upcoming bill handed over by the dashboard (from Finance).
+/// A record, so Tasks doesn't have to import anything from Finance.
+typedef BillReminderInput = ({
+  String billId,
+  String name,
+  double amount,
+  DateTime dueOn,
+});
 
 enum _TaskLabelColor { blue, green, red, yellow, purple }
 
@@ -75,6 +86,7 @@ class _TaskEntry {
     required this.isReminder,
     this.medicationId,
     this.medicationName,
+    this.billId,
     this.dueAt,
     this.reminderMinutesBefore,
     this.labelId,
@@ -87,6 +99,7 @@ class _TaskEntry {
   bool isReminder;
   String? medicationId;
   String? medicationName;
+  String? billId;
   DateTime? dueAt;
   int? reminderMinutesBefore;
   String? labelId;
@@ -100,6 +113,7 @@ class _TaskEntry {
       'isReminder': isReminder,
       'medicationId': medicationId,
       'medicationName': medicationName,
+      'billId': billId,
       'dueAt': dueAt?.toIso8601String(),
       'reminderMinutesBefore': reminderMinutesBefore,
       'labelId': labelId,
@@ -117,6 +131,7 @@ class _TaskEntry {
       isReminder: map['isReminder'] as bool? ?? false,
       medicationId: map['medicationId'] as String?,
       medicationName: map['medicationName'] as String?,
+      billId: map['billId'] as String?,
       dueAt: map['dueAt'] == null
           ? null
           : DateTime.tryParse(map['dueAt'] as String),
@@ -362,6 +377,56 @@ class TasksModule implements AnchorModule {
     final countBeforeRemoval = _entries.length;
     _entries.removeWhere((entry) => entry.medicationId == medicationId);
     if (_entries.length != countBeforeRemoval) {
+      _notifyChanged();
+      await _persistEntries();
+    }
+  }
+
+  /// Keeps one "bill coming up" reminder per upcoming subscription charge.
+  ///
+  /// Works like [syncMedicationDoseReminders]: task ids are stable
+  /// (`billId:date`), so calling this again never duplicates a task, and
+  /// open bill tasks that are no longer in [bills] (cancelled subscription,
+  /// or the due date moved after a new charge posted) are removed.
+  /// Completed bill tasks are left alone.
+  Future<void> syncBillReminders(List<BillReminderInput> bills) async {
+    await _ready;
+
+    final expected = <String, BillReminderInput>{
+      for (final bill in bills) _billTaskId(bill.billId, bill.dueOn): bill,
+    };
+
+    final countBeforeRemoval = _entries.length;
+    _entries.removeWhere((entry) {
+      return entry.billId != null &&
+          !entry.isComplete &&
+          !expected.containsKey(entry.id);
+    });
+    var changed = _entries.length != countBeforeRemoval;
+
+    expected.forEach((id, bill) {
+      if (_entries.any((entry) => entry.id == id)) return;
+      _entries.add(
+        _TaskEntry(
+          id: id,
+          title: '${bill.name} bill - \$${bill.amount.toStringAsFixed(2)}',
+          notes: 'Expected subscription charge, based on your last payment.',
+          isReminder: true,
+          billId: bill.billId,
+          // 9 AM on the due date, with a notification the day before.
+          dueAt: DateTime(
+            bill.dueOn.year,
+            bill.dueOn.month,
+            bill.dueOn.day,
+            9,
+          ),
+          reminderMinutesBefore: 1440,
+        ),
+      );
+      changed = true;
+    });
+
+    if (changed) {
       _notifyChanged();
       await _persistEntries();
     }
@@ -1045,6 +1110,9 @@ class _EntrySubtitle extends StatelessWidget {
     }
     if (entry.medicationName != null) {
       details.add('Medication: ${entry.medicationName}');
+    }
+    if (entry.billId != null) {
+      details.add('From Finance');
     }
     final reminderLeadTime = entry.reminderMinutesBefore;
     if (reminderLeadTime != null) {
