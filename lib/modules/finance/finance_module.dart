@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -10,6 +12,7 @@ import 'finance_advice_service.dart';
 import 'finance_screen.dart';
 import 'manual_entry_form.dart' show manualCategoryDisplayName;
 import 'plaid/plaid_service.dart';
+import 'recurring_bills.dart';
 
 /// Finance module: budgets, bank import (Plaid Sandbox), manual expenses.
 ///
@@ -29,6 +32,7 @@ class FinanceModule implements AnchorModule {
     FinanceRepository? repository,
     BankConnector? connector,
     FinanceAdviceService? adviceService,
+    this.onRecurringBillsChanged,
   }) : _repositoryOverride = repository,
        _connectorOverride = connector,
        _adviceServiceOverride = adviceService;
@@ -36,6 +40,13 @@ class FinanceModule implements AnchorModule {
   final FinanceRepository? _repositoryOverride;
   final BankConnector? _connectorOverride;
   final FinanceAdviceService? _adviceServiceOverride;
+
+  /// Called with the upcoming subscription charges whenever they change.
+  /// The dashboard uses it to keep bill reminders in Tasks up to date.
+  final void Function(List<RecurringBill> bills)? onRecurringBillsChanged;
+
+  StreamSubscription<FinanceSnapshot>? _billWatcher;
+  String? _lastBillSignature;
 
   late final FinanceRepository repository =
       _repositoryOverride ?? _repositoryForCurrentUser();
@@ -64,8 +75,37 @@ class FinanceModule implements AnchorModule {
   String get displayName => 'Finance';
 
   @override
-  Widget buildSummaryCard(BuildContext context) =>
-      _FinanceSummaryCard(feed: feed);
+  Widget buildSummaryCard(BuildContext context) {
+    _startBillWatcher();
+    return _FinanceSummaryCard(feed: feed);
+  }
+
+  /// Starts (once) watching expenses for subscription bills. Started from
+  /// the dashboard card, like Health loads its data when its card shows.
+  void _startBillWatcher() {
+    final callback = onRecurringBillsChanged;
+    if (callback == null || _billWatcher != null) return;
+    _billWatcher = feed.stream.listen(
+      (snapshot) {
+        final bills = detectRecurringBills(snapshot.expenses);
+        // Only notify when something a reminder shows actually changed,
+        // not on every Firestore snapshot.
+        final signature = bills
+            .map(
+              (bill) =>
+                  '${bill.id}|${FinanceExpense.formatDate(bill.nextDueOn)}'
+                  '|${bill.amount}|${bill.name}',
+            )
+            .join(';');
+        if (signature == _lastBillSignature) return;
+        _lastBillSignature = signature;
+        callback(bills);
+      },
+      // The Finance screen already shows load errors; reminders just wait
+      // for the next good snapshot.
+      onError: (Object _) {},
+    );
+  }
 
   @override
   Widget buildDetailView(BuildContext context) {
