@@ -25,6 +25,9 @@ service cloud.firestore {
 
       // The app may only create MANUAL expenses, with a fixed shape.
       // Plaid expenses come from syncTransactions (Admin SDK skips rules).
+      // Limits must match lib/modules/finance/finance_limits.dart:
+      // amount <= kMaxManualExpense, merchantName (the note) <=
+      // kMaxExpenseNoteLength characters.
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(
              ['amount', 'date', 'merchantName', 'autoCategory', 'source',
