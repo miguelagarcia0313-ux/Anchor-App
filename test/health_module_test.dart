@@ -92,6 +92,43 @@ void main() {
     expect(module.waterTodayOz, 8);
   });
 
+  test('water intake is capped and persisted at the daily limit', () async {
+    SharedPreferences.setMockInitialValues({});
+    final module = HealthModule(userId: 'water-limit-user');
+    await module.ready;
+
+    await module.addWater(800000);
+
+    expect(module.waterTodayOz, HealthModule.maxDailyWaterOz);
+    await module.addWater(8);
+    expect(module.waterTodayOz, HealthModule.maxDailyWaterOz);
+
+    final preferences = await SharedPreferences.getInstance();
+    final savedLog = jsonDecode(
+      preferences.getString('health.water-limit-user.water.daily')!,
+    ) as Map<String, dynamic>;
+    expect(savedLog['ounces'], HealthModule.maxDailyWaterOz);
+  });
+
+  test('existing water logs above the limit are capped when loaded', () async {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    SharedPreferences.setMockInitialValues({
+      'health.water-limit-restore-user.water.daily': jsonEncode({
+        'date': today,
+        'ounces': 800000,
+      }),
+      'health.water-limit-restore-user.water.history': jsonEncode({
+        today: 800000,
+      }),
+    });
+
+    final module = HealthModule(userId: 'water-limit-restore-user');
+    await module.ready;
+
+    expect(module.waterTodayOz, HealthModule.maxDailyWaterOz);
+    expect(module.waterHistory[today], HealthModule.maxDailyWaterOz);
+  });
+
   test('entries created back to back get unique ids', () async {
     SharedPreferences.setMockInitialValues({});
     final module = HealthModule(userId: 'unique-id-user');
@@ -324,6 +361,38 @@ void main() {
     expect(find.text('Goal reached!'), findsOneWidget);
     expect(find.text('1 day streak'), findsOneWidget);
     expect(module.waterTodayOz, 64);
+  });
+
+  testWidgets('water tracker warns near its daily limit', (tester) async {
+    _usePhoneScreen(tester);
+    SharedPreferences.setMockInitialValues({});
+    final module = HealthModule(userId: 'water-warning-user');
+    await module.ready;
+    await module.addWater(HealthModule.waterLimitWarningOz);
+
+    await tester.pumpWidget(
+      MaterialApp(home: Builder(builder: module.buildDetailView)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('approaching the daily water tracking limit'),
+      findsOneWidget,
+    );
+
+    await module.addWater(
+      HealthModule.maxDailyWaterOz - HealthModule.waterLimitWarningOz,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Daily water tracking limit reached'),
+      findsOneWidget,
+    );
+    final quickAddChip = tester.widget<ActionChip>(
+      find.ancestor(of: find.text('+16 oz'), matching: find.byType(ActionChip)),
+    );
+    expect(quickAddChip.onPressed, isNull);
   });
 
   testWidgets('weight range selector filters the chart and stats', (

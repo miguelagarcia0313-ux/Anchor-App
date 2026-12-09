@@ -86,6 +86,9 @@ class HealthModule implements AnchorModule {
     : _userIdOverride = userId,
       _cloud = UserCloudSync.forCurrentUser(userIdOverride: userId);
 
+  static const maxDailyWaterOz = 128.0;
+  static const waterLimitWarningOz = 96.0;
+
   static const _legacyWeightsKey = 'health.weights';
   static const _legacyWaterGoalKey = 'health.water.goal';
   static const _legacyWaterLogKey = 'health.water.daily';
@@ -250,7 +253,10 @@ class HealthModule implements AnchorModule {
   }
 
   Future<void> addWater(double ounces) async {
-    waterTodayOz += ounces;
+    if (!ounces.isFinite || ounces <= 0 || waterTodayOz >= maxDailyWaterOz) {
+      return;
+    }
+    waterTodayOz = _sanitizeWaterOunces(waterTodayOz + ounces);
     _notifyChanged();
     await _saveWaterLog();
   }
@@ -363,7 +369,10 @@ class HealthModule implements AnchorModule {
         ..clear()
         ..addAll(
           decodedHistory.map(
-            (date, amount) => MapEntry(date, (amount as num).toDouble()),
+            (date, amount) => MapEntry(
+              date,
+              _sanitizeWaterOunces((amount as num).toDouble()),
+            ),
           ),
         );
     }
@@ -374,10 +383,12 @@ class HealthModule implements AnchorModule {
       final decoded = jsonDecode(waterLog) as Map<String, dynamic>;
       final loggedDate = decoded['date'] as String?;
       if (loggedDate != null && DateTime.tryParse(loggedDate) != null) {
-        _waterHistory[loggedDate] = (decoded['ounces'] as num).toDouble();
+        _waterHistory[loggedDate] = _sanitizeWaterOunces(
+          (decoded['ounces'] as num).toDouble(),
+        );
       }
     }
-    waterTodayOz = _waterHistory[today] ?? 0;
+    waterTodayOz = _sanitizeWaterOunces(_waterHistory[today] ?? 0);
     if (preferences.getString(_medicineDateKey) != today) {
       _dailyDate = today;
       for (final medicine in _medicines) {
@@ -520,7 +531,9 @@ class HealthModule implements AnchorModule {
                   final data = document.data();
                   return MapEntry(
                     data['date'] as String? ?? document.id,
-                    (data['ounces'] as num? ?? 0).toDouble(),
+                    _sanitizeWaterOunces(
+                      (data['ounces'] as num? ?? 0).toDouble(),
+                    ),
                   );
                 }),
               );
@@ -530,7 +543,9 @@ class HealthModule implements AnchorModule {
                 ?.data();
             waterTodayOz = dailyData == null
                 ? 0
-                : (dailyData['ounces'] as num? ?? 0).toDouble();
+                : _sanitizeWaterOunces(
+                    (dailyData['ounces'] as num? ?? 0).toDouble(),
+                  );
             _dailyDate = today;
             _resetMedicinesWhenSynced = dailyData?['medicineDate'] != today;
             _notifyChanged();
@@ -1345,6 +1360,37 @@ class _HealthDetailViewState extends State<_HealthDetailView> {
               ),
             ],
           ),
+          if (today >= HealthModule.waterLimitWarningOz) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.tertiaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: scheme.onTertiaryContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      today >= HealthModule.maxDailyWaterOz
+                          ? 'Daily water tracking limit reached '
+                                '(${_formatNumber(HealthModule.maxDailyWaterOz)} fl oz). '
+                                'Further entries will not be recorded. '
+                                'This is a tracking safeguard, not a medical limit.'
+                          : 'You are approaching the daily water tracking limit '
+                                '(${_formatNumber(HealthModule.maxDailyWaterOz)} fl oz). '
+                                'This is a tracking safeguard, not a medical limit.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -1353,13 +1399,17 @@ class _HealthDetailViewState extends State<_HealthDetailView> {
               for (final ounces in _quickWaterAmounts)
                 ActionChip(
                   label: Text('+$ounces oz'),
-                  onPressed: () => _quickAddWater(ounces.toDouble()),
+                  onPressed: today < HealthModule.maxDailyWaterOz
+                      ? () => _quickAddWater(ounces.toDouble())
+                      : null,
                 ),
               ActionChip(
                 avatar: const Icon(Icons.edit_outlined, size: 18),
                 label: const Text('Custom'),
                 tooltip: 'Add water',
-                onPressed: _addWater,
+                onPressed: today < HealthModule.maxDailyWaterOz
+                    ? _addWater
+                    : null,
               ),
               ActionChip(
                 avatar: const Icon(Icons.remove, size: 18),
@@ -1927,6 +1977,11 @@ class _MedicineEditorDialogState extends State<_MedicineEditorDialog> {
 }
 
 // ------------------------------------------------------------------- helpers
+
+double _sanitizeWaterOunces(double ounces) {
+  if (!ounces.isFinite || ounces <= 0) return 0;
+  return ounces.clamp(0.0, HealthModule.maxDailyWaterOz).toDouble();
+}
 
 double _weightValue(double kilograms, String unit) =>
     unit == 'lb' ? kilograms * 2.2046226218 : kilograms;
